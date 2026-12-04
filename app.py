@@ -30,7 +30,7 @@ class StripBasePath:
         return self.wsgi_app(environ, start_response)
 
 
-app.wsgi_app = StripBasePath(app.wsgi_app, os.environ.get("BASE_PATH", ""))
+app.wsgi_app = StripBasePath(app.wsgi_app, os.environ.get("BASE-PATH") or os.environ.get("BASE_PATH", ""))
 STARTED = datetime.now(timezone.utc)
 
 # Request headers worth showing; cookies and auth tokens are left out on purpose.
@@ -42,7 +42,7 @@ SHOWN_HEADERS = [
 # App Service settings that are safe to show (no secrets).
 SHOWN_SETTINGS = [
     "WEBSITE_SITE_NAME", "WEBSITE_HOSTNAME", "WEBSITES_PORT",
-    "WEBSITE_INSTANCE_ID", "DEMO_MESSAGE", "BASE_PATH",
+    "WEBSITE_INSTANCE_ID", "DEMO-MESSAGE", "DEMO_MESSAGE", "BASE-PATH", "BASE_PATH",
 ]
 
 
@@ -55,7 +55,7 @@ def table(rows):
 
 @app.get("/")
 def home():
-    message = os.environ.get("DEMO_MESSAGE", "Hello from FSDH!")
+    message = os.environ.get("DEMO-MESSAGE") or os.environ.get("DEMO_MESSAGE") or "Hello from FSDH!"
     request_rows = [
         ("Path seen by the app", request.path),
         ("Full URL seen by the app", request.url),

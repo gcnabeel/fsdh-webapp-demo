@@ -29,23 +29,21 @@ App Service can't build images, so GitHub builds this one.
    - **Repository URL**: `https://github.com/<owner>/<repo>.git`
    - **Repository privacy**: Public
    - **Path**: `docker-compose.yml`
-   - **URL rewriting**: on
-3. Add these environment variables:
-   - `WEBSITES_PORT` = `80`. The App Service is created with `3838`, but this app listens on port 80.
-   - `DEMO_MESSAGE` = any text (optional). It shows on the home page and proves the settings reach the container.
-4. Save, then **Start** (or **Restart**) the web app. The first start takes a few minutes while the image is pulled.
-5. Open the **Proxy URL**.
+3. On the web app page, check that **URL rewriting** is on. It's a toggle under **Configure**.
+4. Optional: under **Environment variables**, add `DEMO-MESSAGE` with any text. It shows on the home page and proves the settings reach the container. The app listens on both 80 and 3838, the port the App Service is created with (`WEBSITES_PORT=3838`), so no port setting is needed.
+5. Save, then **Start** (or **Restart**) the web app. The first start takes a few minutes while the image is pulled.
+6. Open the **Proxy URL**.
 
 ### If URL rewriting is off
 
-The proxy then sends the full path, for example `/app/ABC1/health`. Set `BASE_PATH` = `/app/<WORKSPACE ACRONYM>` and the app removes the prefix itself.
+The proxy then sends the full path, for example `/app/ABC1/health`. Add the environment variable `BASE-PATH` = `/app/<WORKSPACE ACRONYM>` and the app removes the prefix itself.
 
 ## What a successful test shows
 
 - The page loads through the proxy URL, so the portal can reach the web app. On Protected B, outside dev, that means through its private endpoint.
 - **health**, **echo** and the stylesheet load, so relative paths work through the proxy.
 - **Send** returns your form data, so POST requests work.
-- `DEMO_MESSAGE` shows, so app settings reach the container.
+- The `DEMO-MESSAGE` text shows, so environment variables reach the container.
 - **Storage mounts found** lists `/datahub-blob` or `/datahub-fs` if the workspace storage is mounted into the container. With a Docker Compose deployment it is often `none`, which is expected.
 
 ## Run locally
