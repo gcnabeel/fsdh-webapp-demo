@@ -1,0 +1,8 @@
+# Compose file for the FSDH App Service ("Docker compose" option in Configure).
+# App Service can't build images, so this points at the image the GitHub
+# workflow publishes. Replace OWNER with your GitHub user name (lowercase).
+services:
+  web:
+    image: ghcr.io/OWNER/fsdh-webapp-demo:latest
+    ports:
+      - "80:80"

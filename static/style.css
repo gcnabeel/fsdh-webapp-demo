@@ -1,0 +1,7 @@
+body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; color: #222; }
+h1 { color: #26374a; }
+.msg { font-size: 1.25rem; }
+table { border-collapse: collapse; width: 100%; margin-bottom: 1.5rem; }
+th, td { border: 1px solid #ccc; padding: .35rem .6rem; text-align: left; vertical-align: top; }
+th { background: #f1f2f3; width: 16rem; }
+code { word-break: break-all; }
