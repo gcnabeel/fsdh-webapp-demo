@@ -4,5 +4,7 @@
 services:
   web:
     image: ghcr.io/gcnabeel/fsdh-webapp-demo:latest
+    # The FSDH App Service has WEBSITES_PORT=3838, which App Service uses to pick
+    # the container and port that receive traffic. The app listens on both.
     ports:
-      - "80:80"
+      - "3838:3838"
