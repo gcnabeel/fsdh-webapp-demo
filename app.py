@@ -38,6 +38,8 @@ SHOWN_HEADERS = [
     "Host", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host",
     "X-Forwarded-Prefix", "Forwarded", "X-Original-URL", "X-Arr-Ssl",
     "X-Client-Ip", "X-Ms-Client-Principal-Name", "User-Agent",
+    # Added by the portal proxy: the signed-in portal user's name.
+    "Dh-User",
 ]
 # App Service settings that are safe to show (no secrets).
 SHOWN_SETTINGS = [
