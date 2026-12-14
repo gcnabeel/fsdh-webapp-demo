@@ -33,14 +33,21 @@ class StripBasePath:
 app.wsgi_app = StripBasePath(app.wsgi_app, os.environ.get("BASE-PATH") or os.environ.get("BASE_PATH", ""))
 STARTED = datetime.now(timezone.utc)
 
-# Request headers worth showing; cookies and auth tokens are left out on purpose.
-SHOWN_HEADERS = [
-    "Host", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host",
-    "X-Forwarded-Prefix", "Forwarded", "X-Original-URL", "X-Arr-Ssl",
-    "X-Client-Ip", "X-Ms-Client-Principal-Name", "User-Agent",
-    # Added by the portal proxy: the signed-in portal user's name.
-    "Dh-User",
-]
+# Every request header is shown. Headers that carry credentials or session data
+# show only their length, so the page is safe to screenshot.
+HIDDEN_HEADER_PREFIXES = ("cookie", "authorization", "proxy-authorization", "x-ms-token-",
+                          "x-ms-client-principal", "x-arr-clientcert")
+
+
+def header_rows():
+    rows = []
+    for name, value in sorted(request.headers.items(), key=lambda h: h[0].lower()):
+        if name.lower().startswith(HIDDEN_HEADER_PREFIXES) and name.lower() != "x-ms-client-principal-name":
+            value = f"(hidden, {len(value)} characters)"
+        rows.append((name, value))
+    return rows
+
+
 # App Service settings that are safe to show (no secrets).
 SHOWN_SETTINGS = [
     "WEBSITE_SITE_NAME", "WEBSITE_HOSTNAME", "WEBSITES_PORT",
@@ -61,7 +68,7 @@ def home():
     request_rows = [
         ("Path seen by the app", request.path),
         ("Full URL seen by the app", request.url),
-    ] + [(h, request.headers[h]) for h in SHOWN_HEADERS if h in request.headers]
+    ] + header_rows()
     server_rows = [
         ("Container hostname", socket.gethostname()),
         ("Python", platform.python_version()),
