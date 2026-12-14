@@ -1,6 +1,6 @@
 # FSDH web app demo
 
-A minimal Flask app for testing web app hosting on the Federal Science DataHub (FSDH). It needs no database and no outside services, so it only tests hosting and the portal proxy.
+A minimal Flask app for testing web app hosting on the Federal Science DataHub (FSDH). The home page needs no database and no outside services, so it only tests hosting and the portal proxy. The optional `/db` page tests the connection to the workspace PostgreSQL server.
 
 The home page shows what the app sees: the request path, proxy headers (`X-Forwarded-*`), the App Service settings and any mounted workspace storage. It also has a health endpoint and a form post, so you can check that every kind of request gets through the proxy.
 
@@ -9,6 +9,7 @@ The home page shows what the app sees: the request path, proxy headers (`X-Forwa
 | `/` | Diagnostic page |
 | `/health` | `{"status": "ok"}` |
 | `/echo` | Echoes the query string (GET) or the form fields (POST) as JSON |
+| `/db` | PostgreSQL connection test (optional, see below) |
 | `/static/style.css` | Static file |
 
 All links are relative, so they work under the portal's `/app/<workspace>/` prefix.
@@ -45,6 +46,27 @@ The proxy then sends the full path, for example `/app/ABC1/health`. Add the envi
 - **Send** returns your form data, so POST requests work.
 - The `DEMO-MESSAGE` text shows, so environment variables reach the container.
 - **Storage mounts found** lists `/datahub-blob` or `/datahub-fs` if the workspace storage is mounted into the container. With a Docker Compose deployment it is often `none`, which is expected.
+
+## Database test (`/db`)
+
+Checks that the web app can reach the workspace PostgreSQL server over the private network, then writes and reads a row. Each check stops the test if it fails, so the first ❌ shows where the problem is:
+
+| Check | Passes when | If it fails |
+| --- | --- | --- |
+| Settings | `PGHOST`, `PGUSER` and `PGPASSWORD` are set and the password is resolved | Add the settings; an unresolved Key Vault reference means the web app can't read the Key Vault |
+| DNS | The server name resolves to a private address | The Postgres private DNS zone isn't linked to the web app's VNet |
+| Network | Port 5432 opens | VNet integration, NSG or route problem |
+| Login | Sign-in over SSL works | Wrong user or password |
+| Data | The `demo_items` table is created (if needed), written and read | Database permissions |
+
+Settings, under the workspace's **Environment variables** or on the App Service:
+
+- `PGHOST`: the server name, for example `fsdh-proj-abc1-psql-pre.postgres.database.azure.com` (Key Vault secret `datahub-psql-server`)
+- `PGUSER`: `fsdhadmin`
+- `PGDATABASE`: optional, defaults to `fsdh`
+- `PGPASSWORD`: the admin password (Key Vault secret `datahub-psql-password`). If you can't read the Key Vault, add it as an application setting on the App Service in the Azure portal with the value `@Microsoft.KeyVault(VaultName=<workspace key vault>;SecretName=datahub-psql-password)`. That also tests the web app's private access to the Key Vault.
+
+Restart the web app after changing the settings, then open `db` from the home page. The page lists the latest rows and has a form to add one; rows record the portal user from the `dh-user` header.
 
 ## Run locally
 

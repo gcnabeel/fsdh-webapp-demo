@@ -3,6 +3,7 @@
 Every link on the page is relative, so it works whether or not the portal
 proxy strips the /app/<workspace>/ prefix (URL rewriting on or off).
 """
+import ipaddress
 import os
 import platform
 import socket
@@ -85,7 +86,7 @@ def home():
 <h1>It works</h1>
 <p class="msg">{escape(message)}</p>
 <p>Relative links (they test the proxy path handling):
-<a href="health">health</a> · <a href="echo?x=1">echo</a> · <a href="static/style.css">stylesheet</a></p>
+<a href="health">health</a> · <a href="echo?x=1">echo</a> · <a href="db">database test</a> · <a href="static/style.css">stylesheet</a></p>
 <h2>Request</h2>{table(request_rows)}
 <h2>Server</h2>{table(server_rows)}
 <h2>Form post</h2>
@@ -102,3 +103,113 @@ def health():
 def echo():
     return jsonify(method=request.method, path=request.path,
                    args=request.args.to_dict(), form=request.form.to_dict())
+
+
+# ---------------------------------------------------------------------------
+# /db: can the web app reach the workspace Postgres server over the VNet?
+# Settings: PGHOST, PGUSER, PGPASSWORD, PGDATABASE (default fsdh).
+# ---------------------------------------------------------------------------
+PG_PORT = 5432
+
+
+def run_db_checks(new_note=None):
+    """Runs the checks in order and stops at the first failure.
+    Returns (steps, rows): steps are (check, ok, detail), rows are the table's rows."""
+    steps, rows = [], []
+    host = os.environ.get("PGHOST", "").strip()
+    user = os.environ.get("PGUSER", "").strip()
+    password = os.environ.get("PGPASSWORD", "")
+    dbname = os.environ.get("PGDATABASE", "").strip() or "fsdh"
+
+    missing = [n for n, v in (("PGHOST", host), ("PGUSER", user), ("PGPASSWORD", password)) if not v]
+    if missing:
+        steps.append(("Settings", False, "Not set: " + ", ".join(missing)))
+        return steps, rows
+    if password.startswith("@Microsoft.KeyVault"):
+        steps.append(("Settings", False, "PGPASSWORD is still a Key Vault reference: App Service could not "
+                      "resolve it (check the web app identity's access to the Key Vault, and the network path to it)"))
+        return steps, rows
+    steps.append(("Settings", True, f"host {host}, user {user}, database {dbname}, password set"))
+
+    # 1. DNS: a private address means the Postgres private DNS zone is linked to the web app's VNet.
+    try:
+        ips = sorted({ai[4][0] for ai in socket.getaddrinfo(host, PG_PORT, proto=socket.IPPROTO_TCP)})
+    except OSError as e:
+        steps.append(("DNS", False, f"{host} does not resolve: {e}"))
+        return steps, rows
+    private = all(ipaddress.ip_address(ip).is_private for ip in ips)
+    steps.append(("DNS", private, f"{host} resolves to {', '.join(ips)}"
+                  + ("" if private else " (public address: the private DNS zone isn't used by the web app)")))
+    if not private:
+        return steps, rows
+
+    # 2. Network: TCP to 5432 over the VNet integration.
+    try:
+        socket.create_connection((host, PG_PORT), timeout=5).close()
+        steps.append(("Network", True, f"TCP connection to port {PG_PORT} opened"))
+    except OSError as e:
+        steps.append(("Network", False, f"No TCP connection to port {PG_PORT}: {e} (VNet integration, NSG or route)"))
+        return steps, rows
+
+    # 3. Login over SSL.
+    try:
+        import psycopg
+        conn = psycopg.connect(host=host, port=PG_PORT, dbname=dbname, user=user, password=password,
+                               sslmode="require", connect_timeout=10, autocommit=True)
+    except Exception as e:  # noqa: BLE001 - show any driver error on the page
+        steps.append(("Login", False, str(e).strip()))
+        return steps, rows
+
+    with conn:
+        version = conn.execute("show server_version").fetchone()[0]
+        ssl = conn.execute("select ssl, version from pg_stat_ssl where pid = pg_backend_pid()").fetchone()
+        steps.append(("Login", True, f"Signed in as {user} to {dbname}, PostgreSQL {version}, "
+                      + (f"SSL {ssl[1]}" if ssl and ssl[0] else "no SSL")))
+
+        # 4. Data: create the demo table if needed, write a row, read the rows back.
+        try:
+            conn.execute("""create table if not exists demo_items (
+                id serial primary key,
+                note text not null,
+                added_by text,
+                created_at timestamptz not null default now())""")
+            added_by = request.headers.get("Dh-User", "") or "unknown"
+            if new_note:
+                conn.execute("insert into demo_items (note, added_by) values (%s, %s)", (new_note[:500], added_by))
+            elif conn.execute("select count(*) from demo_items").fetchone()[0] == 0:
+                conn.execute("insert into demo_items (note, added_by) values (%s, %s)",
+                             ("First row, added by the FSDH web app demo", added_by))
+            rows = conn.execute("select id, note, added_by, created_at from demo_items "
+                                "order by id desc limit 20").fetchall()
+            total = conn.execute("select count(*) from demo_items").fetchone()[0]
+            steps.append(("Data", True, f"Table demo_items: {total} row(s), showing the latest {len(rows)}"))
+        except Exception as e:  # noqa: BLE001
+            steps.append(("Data", False, str(e).strip()))
+    return steps, rows
+
+
+@app.route("/db", methods=["GET", "POST"])
+def db():
+    note = request.form.get("note", "").strip() if request.method == "POST" else None
+    steps, rows = run_db_checks(note)
+    passed = bool(steps) and all(ok for _, ok, _ in steps) and steps[-1][0] == "Data"
+    step_html = "".join(
+        f"<tr><th>{'✅' if ok else '❌'} {escape(name)}</th><td><code>{escape(detail)}</code></td></tr>"
+        for name, ok, detail in steps)
+    row_html = "".join(
+        f"<tr><td>{r[0]}</td><td>{escape(r[1])}</td><td>{escape(r[2] or '')}</td>"
+        f"<td>{escape(r[3].isoformat(timespec='seconds'))}</td></tr>" for r in rows)
+    data_html = (f"""<h2>Rows in demo_items</h2>
+<table><tr><th>id</th><th>note</th><th>added by</th><th>created (UTC)</th></tr>{row_html}</table>
+<form method="post" action="db"><input name="note" value="test row" maxlength="500"> <button>Add a row</button></form>"""
+                 if passed else "")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>FSDH web app demo: database test</title>
+<link rel="stylesheet" href="static/style.css">
+</head><body>
+<h1>Database test: {'passed' if passed else 'failed'}</h1>
+<p><a href="./">Back to the home page</a></p>
+<h2>Checks</h2><table>{step_html}</table>
+{data_html}
+</body></html>"""
