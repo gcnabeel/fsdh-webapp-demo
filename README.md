@@ -59,12 +59,16 @@ Checks that the web app can reach the workspace PostgreSQL server over the priva
 | Login | Sign-in over SSL works | Wrong user or password |
 | Data | The `demo_items` table is created (if needed), written and read | Database permissions |
 
-Settings, under the workspace's **Environment variables** or on the App Service:
+Everything is done in the FSDH portal, as a workspace lead:
 
-- `PGHOST`: the server name, for example `fsdh-proj-abc1-psql-pre.postgres.database.azure.com` (Key Vault secret `datahub-psql-server`)
-- `PGUSER`: `fsdhadmin`
-- `PGDATABASE`: optional, defaults to `fsdh`
-- `PGPASSWORD`: the admin password (Key Vault secret `datahub-psql-password`). If you can't read the Key Vault, add it as an application setting on the App Service in the Azure portal with the value `@Microsoft.KeyVault(VaultName=<workspace key vault>;SecretName=datahub-psql-password)`. That also tests the web app's private access to the Key Vault.
+1. Open the workspace **Database** page and select **Show connection info** to see the host, user and password.
+2. On the **Web App** page, under **Environment variables**, add:
+   - `PGHOST`: the host
+   - `PGUSER`: the user (`fsdhadmin`)
+   - `PGPASSWORD`: the password
+   - `PGDATABASE`: optional, defaults to `fsdh`
+
+The portal stores each variable in the workspace Key Vault and the web app reads it from there.
 
 Restart the web app after changing the settings, then open `db` from the home page. The page lists the latest rows and has a form to add one; rows record the portal user from the `dh-user` header.
 
