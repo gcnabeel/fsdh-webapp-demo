@@ -53,6 +53,10 @@ def header_rows():
 SHOWN_SETTINGS = [
     "WEBSITE_SITE_NAME", "WEBSITE_HOSTNAME", "WEBSITES_PORT",
     "WEBSITE_INSTANCE_ID", "DEMO-MESSAGE", "DEMO_MESSAGE", "BASE-PATH", "BASE_PATH",
+    # Set by the FSDH portal on every web app.
+    "FSDH_WORKSPACE", "FSDH_APP_PATH",
+    # Set by the portal's "Sync database variables" button (PGPASSWORD is never shown).
+    "PGHOST", "PGPORT", "PGDATABASE", "PGUSER",
 ]
 
 
