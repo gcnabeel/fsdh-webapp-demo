@@ -149,7 +149,7 @@ def run_db_checks(new_note=None):
         socket.create_connection((host, PG_PORT), timeout=5).close()
         steps.append(("Network", True, f"TCP connection to port {PG_PORT} opened"))
     except OSError as e:
-        steps.append(("Network", False, f"No TCP connection to port {PG_PORT}: {e} (VNet integration, NSG or route)"))
+        steps.append(("Network", False, f"No TCP connection to port {PG_PORT}: {e} (Postgres firewall, VNet integration, NSG or route)"))
         return steps, rows
 
     # 3. Login over SSL.
