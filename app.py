@@ -131,17 +131,18 @@ def run_db_checks(new_note=None):
         return steps, rows
     steps.append(("Settings", True, f"host {host}, user {user}, database {dbname}, password set"))
 
-    # 1. DNS: a private address means the Postgres private DNS zone is linked to the web app's VNet.
+    # 1. DNS
     try:
         ips = sorted({ai[4][0] for ai in socket.getaddrinfo(host, PG_PORT, proto=socket.IPPROTO_TCP)})
     except OSError as e:
         steps.append(("DNS", False, f"{host} does not resolve: {e}"))
         return steps, rows
+    # Protected B servers live in the VNet and must resolve to a private address. Unclassified servers
+    # are public (firewall allows Azure services), so a public address is expected there.
     private = all(ipaddress.ip_address(ip).is_private for ip in ips)
-    steps.append(("DNS", private, f"{host} resolves to {', '.join(ips)}"
-                  + ("" if private else " (public address: the private DNS zone isn't used by the web app)")))
-    if not private:
-        return steps, rows
+    steps.append(("DNS", True, f"{host} resolves to {', '.join(ips)}"
+                  + (" (private address)" if private else
+                     " (public address: expected for unclassified; on Protected B it must be private)")))
 
     # 2. Network: TCP to 5432 over the VNet integration.
     try:

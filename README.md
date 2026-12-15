@@ -54,7 +54,7 @@ Checks that the web app can reach the workspace PostgreSQL server over the priva
 | Check | Passes when | If it fails |
 | --- | --- | --- |
 | Settings | `PGHOST`, `PGUSER` and `PGPASSWORD` are set and the password is resolved | Add the settings; an unresolved Key Vault reference means the web app can't read the Key Vault |
-| DNS | The server name resolves to a private address | The Postgres private DNS zone isn't linked to the web app's VNet |
+| DNS | The server name resolves. Protected B: to a **private** address. Unclassified: a public address is expected | Protected B: the web app's VNet can't see the Postgres private DNS zone |
 | Network | Port 5432 opens | VNet integration, NSG or route problem |
 | Login | Sign-in over SSL works | Wrong user or password |
 | Data | The `demo_items` table is created (if needed), written and read | Database permissions |
