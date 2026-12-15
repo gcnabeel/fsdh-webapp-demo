@@ -70,7 +70,11 @@ Everything is done in the FSDH portal, as a workspace lead:
 
 The portal stores each variable in the workspace Key Vault and the web app reads it from there.
 
-Restart the web app after changing the settings, then open `db` from the home page. The page lists the latest rows and has a form to add one; rows record the portal user from the `dh-user` header.
+Restart the web app after changing the settings, then open `db` from the home page. Once signed in, the page shows:
+
+- **What the app sees in the database**: the server's and the web app's addresses as Postgres sees them (on Protected B both should be private 10.x addresses), the database, user, version, SSL and server time.
+- **Tables in the database**: every table outside the system schemas, with its row count.
+- **Rows in demo_items**, with a form to add one. Rows record the portal user from the `dh-user` header.
 
 ## Run locally
 

@@ -114,8 +114,9 @@ PG_PORT = 5432
 
 def run_db_checks(new_note=None):
     """Runs the checks in order and stops at the first failure.
-    Returns (steps, rows): steps are (check, ok, detail), rows are the table's rows."""
-    steps, rows = [], []
+    Returns (steps, rows, info, tables): steps are (check, ok, detail), rows are demo_items rows,
+    info is what the server reports about the connection, tables is (schema, table, row count)."""
+    steps, rows, info, tables = [], [], [], []
     host = os.environ.get("PGHOST", "").strip()
     user = os.environ.get("PGUSER", "").strip()
     password = os.environ.get("PGPASSWORD", "")
@@ -124,11 +125,11 @@ def run_db_checks(new_note=None):
     missing = [n for n, v in (("PGHOST", host), ("PGUSER", user), ("PGPASSWORD", password)) if not v]
     if missing:
         steps.append(("Settings", False, "Not set: " + ", ".join(missing)))
-        return steps, rows
+        return steps, rows, info, tables
     if password.startswith("@Microsoft.KeyVault"):
         steps.append(("Settings", False, "PGPASSWORD is still a Key Vault reference: App Service could not "
                       "resolve it (check the web app identity's access to the Key Vault, and the network path to it)"))
-        return steps, rows
+        return steps, rows, info, tables
     steps.append(("Settings", True, f"host {host}, user {user}, database {dbname}, password set"))
 
     # 1. DNS
@@ -136,7 +137,7 @@ def run_db_checks(new_note=None):
         ips = sorted({ai[4][0] for ai in socket.getaddrinfo(host, PG_PORT, proto=socket.IPPROTO_TCP)})
     except OSError as e:
         steps.append(("DNS", False, f"{host} does not resolve: {e}"))
-        return steps, rows
+        return steps, rows, info, tables
     # Protected B servers live in the VNet and must resolve to a private address. Unclassified servers
     # are public (firewall allows Azure services), so a public address is expected there.
     private = all(ipaddress.ip_address(ip).is_private for ip in ips)
@@ -150,7 +151,7 @@ def run_db_checks(new_note=None):
         steps.append(("Network", True, f"TCP connection to port {PG_PORT} opened"))
     except OSError as e:
         steps.append(("Network", False, f"No TCP connection to port {PG_PORT}: {e} (Postgres firewall, VNet integration, NSG or route)"))
-        return steps, rows
+        return steps, rows, info, tables
 
     # 3. Login over SSL.
     try:
@@ -159,13 +160,26 @@ def run_db_checks(new_note=None):
                                sslmode="require", connect_timeout=10, autocommit=True)
     except Exception as e:  # noqa: BLE001 - show any driver error on the page
         steps.append(("Login", False, str(e).strip()))
-        return steps, rows
+        return steps, rows, info, tables
 
     with conn:
         version = conn.execute("show server_version").fetchone()[0]
         ssl = conn.execute("select ssl, version from pg_stat_ssl where pid = pg_backend_pid()").fetchone()
         steps.append(("Login", True, f"Signed in as {user} to {dbname}, PostgreSQL {version}, "
                       + (f"SSL {ssl[1]}" if ssl and ssl[0] else "no SSL")))
+
+        # What the server sees: its own address and the web app's address prove which network path was used.
+        srv = conn.execute("select host(inet_server_addr()), host(inet_client_addr()), current_database(), "
+                           "current_user, now()").fetchone()
+        info = [
+            ("Server address (as Postgres sees it)", srv[0] or "unknown"),
+            ("Web app address (as Postgres sees it)", srv[1] or "unknown"),
+            ("Database", srv[2]),
+            ("Signed in as", srv[3]),
+            ("PostgreSQL version", version),
+            ("SSL", f"{ssl[1]}" if ssl and ssl[0] else "off"),
+            ("Server time (UTC)", srv[4].astimezone(timezone.utc).isoformat(timespec="seconds")),
+        ]
 
         # 4. Data: create the demo table if needed, write a row, read the rows back.
         try:
@@ -186,13 +200,28 @@ def run_db_checks(new_note=None):
             steps.append(("Data", True, f"Table demo_items: {total} row(s), showing the latest {len(rows)}"))
         except Exception as e:  # noqa: BLE001
             steps.append(("Data", False, str(e).strip()))
-    return steps, rows
+
+        # Schemas and tables in the database, with exact row counts (first 50 tables).
+        try:
+            from psycopg import sql
+            listed = conn.execute("""select table_schema, table_name from information_schema.tables
+                where table_type = 'BASE TABLE'
+                  and table_schema not in ('pg_catalog', 'information_schema')
+                  and table_schema not like 'pg\\_%'
+                order by table_schema, table_name limit 50""").fetchall()
+            for schema, name in listed:
+                count = conn.execute(sql.SQL("select count(*) from {}.{}").format(
+                    sql.Identifier(schema), sql.Identifier(name))).fetchone()[0]
+                tables.append((schema, name, count))
+        except Exception as e:  # noqa: BLE001
+            tables.append(("(error)", str(e).strip(), ""))
+    return steps, rows, info, tables
 
 
 @app.route("/db", methods=["GET", "POST"])
 def db():
     note = request.form.get("note", "").strip() if request.method == "POST" else None
-    steps, rows = run_db_checks(note)
+    steps, rows, info, tables = run_db_checks(note)
     passed = bool(steps) and all(ok for _, ok, _ in steps) and steps[-1][0] == "Data"
     step_html = "".join(
         f"<tr><th>{'✅' if ok else '❌'} {escape(name)}</th><td><code>{escape(detail)}</code></td></tr>"
@@ -204,6 +233,10 @@ def db():
 <table><tr><th>id</th><th>note</th><th>added by</th><th>created (UTC)</th></tr>{row_html}</table>
 <form method="post" action="db"><input name="note" value="test row" maxlength="500"> <button>Add a row</button></form>"""
                  if passed else "")
+    info_html = f"<h2>What the app sees in the database</h2>{table(info)}" if info else ""
+    tables_html = ("<h2>Tables in the database</h2><table><tr><th>schema</th><th>table</th><th>rows</th></tr>"
+                   + "".join(f"<tr><td>{escape(a)}</td><td>{escape(b)}</td><td>{c}</td></tr>" for a, b, c in tables)
+                   + "</table>") if tables else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <title>FSDH web app demo: database test</title>
@@ -212,5 +245,7 @@ def db():
 <h1>Database test: {'passed' if passed else 'failed'}</h1>
 <p><a href="./">Back to the home page</a></p>
 <h2>Checks</h2><table>{step_html}</table>
+{info_html}
+{tables_html}
 {data_html}
 </body></html>"""
